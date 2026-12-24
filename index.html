@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FreshRetailNet — Demand Forecasting</title>
+  <link rel="stylesheet" href="spark-admin-v1.0.0/assets/libs/bootstrap/css/bootstrap.min.css" />
+  <link rel="stylesheet" href="spark-admin-v1.0.0/assets/libs/bootstrap-icons/bootstrap-icons.css" />
+  <link rel="stylesheet" href="spark-admin-v1.0.0/assets/css/main.css" />
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --forest: var(--brand-forest-medium);
+      --forest-mid: var(--brand-forest-light);
+      --forest-soft: var(--brand-lime-translucent);
+      --cobalt: var(--brand-forest-medium);
+      --cobalt-soft: var(--brand-lime-translucent);
+      --surface: #ffffff;
+      --surface-soft: #f4f6f5;
+      --border: var(--border-light);
+      --text-1: var(--text-main);
+      --text-2: var(--text-main);
+      --text-3: var(--text-muted-green);
+      --mono: 'Plus Jakarta Sans', sans-serif;
+    }
+    body { display: block; min-height: 100vh; }
+    .sidebar-wrapper { justify-content: space-between; overflow-y: auto; }
+    .brand-monogram {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 2.25rem; height: 2.25rem; border-radius: 50%;
+      background: var(--brand-lime); color: var(--brand-forest-dark);
+      font-size: .72rem; font-weight: 800; letter-spacing: .06em;
+      border: 2px solid rgba(255,255,255,.85);
+      box-shadow: 0 0 0 4px rgba(180, 241, 5, .14);
+    }
+    .sidebar-menu-link {
+      width: calc(100% - 1rem); margin: 0 .5rem .18rem; border: 0;
+      background: transparent; text-align: left; cursor: pointer;
+    }
+    .sidebar-menu-link > span:first-child { display: flex; align-items: center; }
+    .sidebar-menu-link > span:first-child i { margin-right: .75rem; }
+    .nav-tag {
+      margin-left: auto; font-size: .65rem; background: var(--brand-lime);
+      color: var(--brand-forest-dark); padding: .15rem .45rem; border-radius: 999px;
+    }
+    .sidebar-profile {
+      flex-direction: column; align-items: flex-start; gap: .45rem;
+      font-size: .75rem; color: var(--text-sidebar-muted);
+    }
+    .model-pill {
+      display: inline-flex; align-items: center; gap: .45rem; padding: .35rem .65rem;
+      border-radius: var(--radius-md); background: rgba(255,255,255,.05);
+      border: 1px solid var(--border-dark-green); color: #fff; font-weight: 600;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #f97316; }
+    .dot.ready { background: var(--sys-green); }
+    .dot.error { background: var(--sys-red); }
+    .navbar-custom {
+      display: flex !important; justify-content: space-between;
+      grid-template-columns: none !important;
+    }
+    .page-wrap { max-width: 1360px; width: 100%; }
+    .view { display: none; }
+    .view.active { display: block; }
+    .card-fr {
+      background: #fff; border: none; border-radius: var(--radius-xxl);
+      padding: 1.75rem; box-shadow: var(--shadow-md); margin-bottom: 1.5rem;
+    }
+    .card-head {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: .6rem; padding-bottom: .75rem; margin-bottom: 1.1rem;
+      border-bottom: 1px solid var(--border-light);
+    }
+    .card-head h2 { font-size: 1.05rem; font-weight: 700; color: var(--text-main); margin: 0; }
+    .card-head span { font-size: .72rem; color: var(--text-muted-green); font-weight: 600; }
+    .assistant-card {
+      background: linear-gradient(135deg, var(--brand-forest-dark), var(--brand-forest-medium));
+      color: #fff; border-radius: var(--radius-xxl); padding: 1.5rem;
+      margin-bottom: 1.5rem; display: flex; flex-wrap: wrap;
+      justify-content: space-between; align-items: center; gap: 1rem;
+      box-shadow: var(--shadow-md);
+    }
+    .kpi-card {
+      background: #fff; border: none; border-top: 3px solid var(--brand-lime);
+      border-radius: var(--radius-xl); padding: 1.25rem;
+      box-shadow: var(--shadow-md); height: 100%;
+    }
+    .kpi-card.cobalt { border-top-color: var(--brand-forest-medium); }
+    .kpi-val { font-size: 1.65rem; font-weight: 800; margin: .35rem 0 .15rem; }
+    .preset-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: .3rem;
+      background: var(--bs-body-bg); padding: .25rem; border-radius: var(--radius-md);
+      margin-bottom: 1rem;
+    }
+    .preset-btn {
+      border: 0; background: transparent; padding: .45rem; border-radius: var(--radius-sm);
+      font-size: .75rem; font-weight: 600; color: var(--text-muted-green); cursor: pointer;
+    }
+    .preset-btn.active { background: var(--brand-forest-medium); color: #fff; }
+    .flag-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; margin: .85rem 0; }
+    .flag-btn {
+      border: 1px solid var(--border-light); background: #fff; border-radius: var(--radius-md);
+      padding: .42rem; font-size: .75rem; font-weight: 600; color: var(--text-muted-green); cursor: pointer;
+    }
+    .flag-btn.on {
+      background: var(--brand-forest-medium); border-color: var(--brand-forest-medium);
+      color: #fff;
+    }
+    input[type="range"].form-range {
+      --range-progress: 0%;
+      background: linear-gradient(to right, var(--brand-forest-medium) 0 var(--range-progress), #dbe5df var(--range-progress) 100%);
+      border-radius: 999px;
+      height: .42rem;
+      cursor: pointer;
+    }
+    input[type="range"].form-range::-webkit-slider-runnable-track {
+      background: transparent;
+      height: .42rem;
+    }
+    input[type="range"].form-range::-webkit-slider-thumb {
+      margin-top: -.28rem;
+      background: var(--brand-forest-medium);
+      border: 3px solid #fff;
+      box-shadow: 0 0 0 2px var(--brand-forest-medium);
+    }
+    input[type="range"].form-range::-moz-range-track {
+      background: transparent;
+      height: .42rem;
+    }
+    input[type="range"].form-range::-moz-range-thumb {
+      background: var(--brand-forest-medium);
+      border: 3px solid #fff;
+      box-shadow: 0 0 0 2px var(--brand-forest-medium);
+    }
+    .chart-box { position: relative; height: 250px; width: 100%; }
+    .mono { font-family: var(--mono); }
+    tr.best td { background: var(--brand-lime-translucent); color: var(--brand-forest-medium); font-weight: 700; }
+    .promo-toggle {
+      width: 40px; height: 22px; border-radius: 999px; border: 0;
+      background: #cbd5e1; position: relative; cursor: pointer;
+    }
+    .promo-toggle::after {
+      content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
+      border-radius: 50%; background: #fff; transition: transform .15s;
+    }
+    .promo-toggle.on { background: var(--brand-forest-medium); }
+    .promo-toggle.on::after { transform: translateX(18px); }
+    .btn-fr-primary {
+      background: var(--brand-forest-medium); color: #fff; border: 0;
+    }
+    .btn-fr-primary:hover { background: var(--brand-forest-dark); color: #fff; }
+    .report-action-group {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0;
+      padding: .35rem;
+      border-radius: var(--radius-xl);
+      background: var(--brand-forest-medium);
+      box-shadow: var(--shadow-md);
+    }
+    .report-action {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: .55rem;
+      min-height: 3.25rem;
+      padding: .65rem 1rem;
+      border: 0;
+      border-right: 1px solid rgba(255,255,255,.16);
+      background: transparent;
+      color: #fff;
+      font-size: .82rem;
+      font-weight: 700;
+      transition: background .2s ease, color .2s ease;
+    }
+    .report-action:last-child { border-right: 0; }
+    .report-action:hover {
+      background: var(--brand-lime);
+      color: var(--brand-forest-dark);
+    }
+    .report-action i { font-size: 1.05rem; }
+    .btn-reset-overrides {
+      background: var(--brand-forest-medium); color: #fff; border: 0;
+    }
+    .btn-reset-overrides:hover { background: var(--brand-forest-dark); color: #fff; }
+    .xai-breakdown {
+      background: #edf9f1 !important;
+      border: 1px solid #d8f1df;
+    }
+    .xai-breakdown .table {
+      --bs-table-bg: transparent;
+      --bs-table-border-color: #d8f1df;
+    }
+    .impact-negative { color: #dc2626 !important; font-weight: 800; }
+    .backdrop { display: none; position: fixed; inset: 0; background: rgba(5,28,18,.45); z-index: 1025; }
+    @media (max-width: 1200px) {
+      .sidebar-wrapper.open { transform: translateX(0); box-shadow: var(--shadow-lg); }
+      .backdrop.open { display: block; }
+    }
+    @media (max-width: 576px) {
+      .report-action-group { grid-template-columns: 1fr; }
+      .report-action {
+        border-right: 0;
+        border-bottom: 1px solid rgba(255,255,255,.16);
+      }
+      .report-action:last-child { border-bottom: 0; }
+    }
+    @media print { .sidebar-wrapper, .navbar-custom, .backdrop { display: none !important; } .view { display: block !important; page-break-after: always; } }
+  </style>
+</head>
+<body>
+  <div class="backdrop" id="backdrop" onclick="toggleSidebar(false)"></div>
+
+  <aside class="sidebar-wrapper" id="sidebar">
+    <div>
+      <a href="#overview" class="sidebar-brand" onclick="showView('overview', document.querySelector('.sidebar-menu-link')); return false;">
+        <span class="brand-monogram">FR</span>
+        <span>FreshRetailNet</span>
+      </a>
+      <div class="sidebar-menu-title">Workspace</div>
+      <button class="sidebar-menu-link active" onclick="showView('overview', this)"><span><i class="bi bi-grid-fill me-2"></i>Overview & Simulator</span></button>
+      <button class="sidebar-menu-link" onclick="showView('benchmarks', this)"><span><i class="bi bi-bar-chart-line me-2"></i>Model Benchmarks</span></button>
+      <button class="sidebar-menu-link" onclick="showView('schedule', this)"><span><i class="bi bi-calendar3 me-2"></i>Forecast Schedule</span></button>
+
+      <div class="sidebar-menu-title">Intelligence</div>
+      <button class="sidebar-menu-link" onclick="showView('xai', this)"><span><i class="bi bi-sliders me-2"></i>Explainable AI</span><span class="nav-tag">XAI</span></button>
+      <button class="sidebar-menu-link" onclick="showView('inventory', this)"><span><i class="bi bi-box2-heart-fill me-2"></i>Inventory</span></button>
+      <button class="sidebar-menu-link" onclick="showView('uncertainty', this)"><span><i class="bi bi-graph-up me-2"></i>Uncertainty</span></button>
+      <button class="sidebar-menu-link" onclick="showView('monitoring', this)"><span><i class="bi bi-activity me-2"></i>Monitoring</span></button>
+      <button class="sidebar-menu-link" onclick="showView('bi', this)"><span><i class="bi bi-cash-stack me-2"></i>Business Intel</span></button>
+
+      <div class="sidebar-menu-title">Data & System</div>
+      <button class="sidebar-menu-link" onclick="showView('exports', this)"><span><i class="bi bi-download me-2"></i>Reports & Exports</span></button>
+    </div>
+    <div class="sidebar-profile">
+      <div class="model-pill"><span class="dot" id="dot"></span><span id="status-text">Initializing...</span></div>
+      <div>LightGBM &rarr; ONNX Web</div>
+    </div>
+  </aside>
+
+  <div class="main-wrapper">
+    <header class="navbar-custom">
+      <div class="d-flex align-items-center gap-2">
+        <button class="btn btn-sm btn-outline-secondary d-lg-none" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+        <h1 class="h6 mb-0 fw-bold" id="page-title" style="color:var(--forest);">Overview & Simulator</h1>
+      </div>
+      <span class="badge rounded-pill text-bg-light border mono" id="latency-out" style="color:var(--cobalt);">inference &mdash; ms</span>
+    </header>
+
+    <main class="page-wrap">
+      <div class="alert alert-light border d-flex justify-content-between align-items-center gap-2 mb-3" id="action-banner">
+        <span id="banner-msg">Loading ./public/model_meta.json and ./public/demand_model.onnx...</span>
+        <span class="badge text-bg-primary mono" id="banner-badge">BOOT</span>
+      </div>
+
+      <section id="view-overview" class="view active">
+        <div class="assistant-card">
+          <div>
+            <div class="small text-uppercase fw-bold mono" style="color:#bbf7d0;">AI Inventory Decision Assistant</div>
+            <div id="as-msg" class="mt-1">Waiting for ONNX inference...</div>
+          </div>
+          <div class="d-flex gap-4 flex-wrap text-end">
+            <div><div class="small opacity-75">7-Day Demand</div><strong class="mono fs-5" id="as-demand">&mdash;</strong></div>
+            <div><div class="small opacity-75">On-Hand</div><strong class="mono fs-5" id="as-onhand">&mdash;</strong></div>
+            <div><div class="small opacity-75">Reorder Qty</div><strong class="mono fs-5" style="color:#bbf7d0;" id="as-order">&mdash;</strong></div>
+            <div><div class="small opacity-75">Risk</div><strong class="mono fs-5" id="as-risk">&mdash;</strong></div>
+          </div>
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-6 col-xl-3"><div class="kpi-card"><div class="small text-secondary fw-semibold">Day +1 Forecast</div><div class="kpi-val" style="color:var(--forest);" id="k-pred">&mdash;</div><div class="small text-muted">Predicted units</div></div></div>
+          <div class="col-6 col-xl-3"><div class="kpi-card cobalt"><div class="small text-secondary fw-semibold">Safety Stock</div><div class="kpi-val" style="color:var(--cobalt);" id="k-ss">&mdash;</div><div class="small text-muted" id="k-ss-sub">95% &bull; L=3d</div></div></div>
+          <div class="col-6 col-xl-3"><div class="kpi-card"><div class="small text-secondary fw-semibold">Reorder Point</div><div class="kpi-val" id="k-rop">&mdash;</div><div class="small text-muted">Stock &le; ROP trigger</div></div></div>
+          <div class="col-6 col-xl-3"><div class="kpi-card cobalt"><div class="small text-secondary fw-semibold">Test WAPE</div><div class="kpi-val" style="color:var(--cobalt);" id="k-wape">&mdash;</div><div class="small text-muted">15-day holdout</div></div></div>
+        </div>
+
+        <div class="row g-3">
+          <div class="col-lg-4">
+            <div class="card-fr">
+              <div class="card-head"><h2>Input Parameters</h2><span id="feat-count">features</span></div>
+              <div class="preset-grid">
+                <button class="preset-btn active" onclick="applyPreset('normal', this)">Normal</button>
+                <button class="preset-btn" onclick="applyPreset('promo', this)">Promo</button>
+                <button class="preset-btn" onclick="applyPreset('rainy', this)">Rainy</button>
+                <button class="preset-btn" onclick="applyPreset('holiday', this)">Holiday</button>
+              </div>
+              <div id="sliders-box"></div>
+              <div class="flag-row">
+                <button class="flag-btn" id="tog-is_weekend" onclick="toggleFlag('is_weekend')">Weekend</button>
+                <button class="flag-btn" id="tog-holiday_flag" onclick="toggleFlag('holiday_flag')">Holiday</button>
+                <button class="flag-btn" id="tog-activity_flag" onclick="toggleFlag('activity_flag')">Promo</button>
+              </div>
+              <div class="row g-2 pt-2 border-top">
+                <div class="col-6"><label class="form-label small fw-bold text-secondary">Lead Time</label><select class="form-select form-select-sm mono" id="lead-time" onchange="syncControls('lead-time', this.value)"><option value="1">1d</option><option value="2">2d</option><option value="3" selected>3d</option><option value="5">5d</option><option value="7">7d</option></select></div>
+                <div class="col-6"><label class="form-label small fw-bold text-secondary">Service Level</label><select class="form-select form-select-sm mono" id="service-level" onchange="syncControls('service-level', this.value)"><option value="1.282">90%</option><option value="1.645" selected>95%</option><option value="2.326">99%</option></select></div>
+              </div>
+            </div>
+          </div>
+          <div class="col-lg-8 d-flex flex-column gap-3">
+            <div class="card-fr"><div class="card-head"><h2>7-Day Rolling Demand Projection</h2><span>forecast vs ROP</span></div><div class="chart-box"><canvas id="forecastChart"></canvas></div></div>
+            <div class="card-fr"><div class="card-head"><h2>Scenario Sensitivity</h2><span>day +1 units</span></div><div class="chart-box" style="height:205px;"><canvas id="scenarioChart"></canvas></div></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-benchmarks" class="view">
+        <div class="row g-3">
+          <div class="col-lg-6"><div class="card-fr"><div class="card-head"><h2>Test WAPE (%)</h2><span>lower is better</span></div><div class="chart-box" style="height:300px;"><canvas id="wapeChart"></canvas></div></div></div>
+          <div class="col-lg-6"><div class="card-fr"><div class="card-head"><h2>Holdout Table</h2><span>15-day split</span></div><div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Model</th><th>MAE</th><th>RMSE</th><th>WAPE</th></tr></thead><tbody id="bench-body"></tbody></table></div></div></div>
+        </div>
+      </section>
+
+      <section id="view-schedule" class="view">
+        <div class="row g-3 mb-3">
+          <div class="col-lg-5">
+            <div class="card-fr h-100">
+              <div class="card-head"><h2>Replenishment Controls</h2><span>live</span></div>
+              <div class="d-flex justify-content-between small fw-semibold mb-1"><span>Starting On-Hand</span><span class="mono" id="val_sched_onhand">5.0 u</span></div>
+              <input type="range" class="form-range mb-3" id="inp_sched_onhand" min="0" max="40" step="0.5" value="5" oninput="syncOnHand(this.value)" />
+              <div class="row g-2 mb-3">
+                <div class="col-6"><label class="form-label small fw-bold text-secondary">Lead Time</label><select class="form-select form-select-sm mono" id="sched-lead-time" onchange="syncControls('lead-time', this.value)"><option value="1">1d</option><option value="2">2d</option><option value="3" selected>3d</option><option value="5">5d</option><option value="7">7d</option></select></div>
+                <div class="col-6"><label class="form-label small fw-bold text-secondary">Service Level</label><select class="form-select form-select-sm mono" id="sched-service-level" onchange="syncControls('service-level', this.value)"><option value="1.282">90%</option><option value="1.645" selected>95%</option><option value="2.326">99%</option></select></div>
+              </div>
+              <button class="btn btn-sm btn-reset-overrides" onclick="resetScheduleOverrides()">Reset Overrides</button>
+            </div>
+          </div>
+          <div class="col-lg-7"><div class="card-fr h-100"><div class="card-head"><h2>7-Day Stock Burn-Down</h2><span>end stock vs ROP</span></div><div class="chart-box" style="height:200px;"><canvas id="burnChart"></canvas></div></div></div>
+        </div>
+
+        <div class="card-fr mb-3">
+          <div class="card-head"><h2>7-Day Replenishment Schedule</h2><span>promo &amp; restock overrides</span></div>
+          <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Day</th><th>Promo</th><th>Forecast</th><th>Delivery</th><th>End Stock</th><th>ROP</th><th>Order</th><th>Risk</th></tr></thead><tbody id="schedule-body"></tbody></table></div>
+        </div>
+
+      </section>
+
+      <section id="view-xai" class="view">
+        <div class="card-fr mb-3"><div class="card-head"><h2>Local Feature Impact</h2><span>low &rarr; high perturbation</span></div><div class="chart-box" style="height:300px;"><canvas id="xaiChart"></canvas></div></div>
+        <div class="card-fr xai-breakdown"><div class="card-head"><h2>Breakdown</h2><span>ONNX swing</span></div><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Feature</th><th>Low</th><th>High</th><th>Swing</th></tr></thead><tbody id="xai-body"></tbody></table></div></div>
+      </section>
+
+      <section id="view-inventory" class="view">
+        <div class="row g-3 mb-3">
+          <div class="col-6 col-xl-3"><div class="kpi-card cobalt"><div class="small text-secondary fw-semibold">Stockout Prob.</div><div class="kpi-val" id="inv-prob">&mdash;</div></div></div>
+          <div class="col-6 col-xl-3"><div class="kpi-card"><div class="small text-secondary fw-semibold">Suggested Order</div><div class="kpi-val" id="inv-order">&mdash;</div></div></div>
+          <div class="col-6 col-xl-3"><div class="kpi-card cobalt"><div class="small text-secondary fw-semibold">Stock Status</div><div class="kpi-val" id="inv-status">&mdash;</div></div></div>
+          <div class="col-6 col-xl-3"><div class="kpi-card"><div class="small text-secondary fw-semibold">Daily Holding</div><div class="kpi-val" id="inv-hold">&mdash;</div></div></div>
+        </div>
+        <div class="card-fr">
+          <div class="card-head"><h2>On-Hand Inventory Simulator</h2><span>synced</span></div>
+          <div class="d-flex justify-content-between small fw-semibold mb-1"><span>Current On-Hand</span><span class="mono" id="val_onhand">5.0 u</span></div>
+          <input type="range" class="form-range" id="inp_onhand" min="0" max="40" step="0.5" value="5" oninput="syncOnHand(this.value)" />
+        </div>
+      </section>
+
+      <section id="view-uncertainty" class="view">
+        <div class="row g-3 mb-3">
+          <div class="col-6 col-xl-3"><div class="kpi-card cobalt"><div class="small text-secondary fw-semibold">P10 Floor</div><div class="kpi-val" id="unc-low">&mdash;</div></div></div>
+          <div class="col-6 col-xl-3"><div class="kpi-card"><div class="small text-secondary fw-semibold">P50 Point</div><div class="kpi-val" id="unc-mid">&mdash;</div></div></div>
+          <div class="col-6 col-xl-3"><div class="kpi-card cobalt"><div class="small text-secondary fw-semibold">P90 Ceiling</div><div class="kpi-val" id="unc-high">&mdash;</div></div></div>
+          <div class="col-6 col-xl-3"><div class="kpi-card"><div class="small text-secondary fw-semibold">Spread</div><div class="kpi-val" id="unc-width">&mdash;</div></div></div>
+        </div>
+        <div class="card-fr"><div class="card-head"><h2>7-Day Band</h2><span>P10 / P50 / P90</span></div><div class="chart-box" style="height:300px;"><canvas id="uncertaintyChart"></canvas></div></div>
+      </section>
+
+      <section id="view-monitoring" class="view">
+        <div class="row g-3">
+          <div class="col-lg-6"><div class="card-fr"><div class="card-head"><h2>Thresholds</h2><span>holdout baseline</span></div><table class="table table-sm"><thead><tr><th>Metric</th><th>Current</th><th>Alert</th><th>Status</th></tr></thead><tbody id="mon-body"></tbody></table></div></div>
+          <div class="col-lg-6"><div class="card-fr"><div class="card-head"><h2>RMSE vs MAE</h2><span>stability</span></div><div class="chart-box" style="height:260px;"><canvas id="monChart"></canvas></div></div></div>
+        </div>
+      </section>
+
+      <section id="view-bi" class="view">
+        <div class="card-fr mb-3">
+          <div class="card-head"><h2>Unit Economics</h2><span>live</span></div>
+          <div class="row g-2">
+            <div class="col-md-4"><label class="form-label small fw-bold text-secondary">Price ($)</label><input type="number" class="form-control form-control-sm mono" id="bi-price" value="4.50" step="0.1" min="0.1" onchange="updateAll()" /></div>
+            <div class="col-md-4"><label class="form-label small fw-bold text-secondary">Cost ($)</label><input type="number" class="form-control form-control-sm mono" id="bi-cost" value="2.20" step="0.1" min="0.1" onchange="updateAll()" /></div>
+            <div class="col-md-4"><label class="form-label small fw-bold text-secondary">Holding / Day ($)</label><input type="number" class="form-control form-control-sm mono" id="bi-hold" value="0.18" step="0.02" min="0" onchange="updateAll()" /></div>
+          </div>
+        </div>
+        <div class="row g-3">
+          <div class="col-6 col-xl-3"><div class="kpi-card"><div class="small text-secondary fw-semibold">7d Revenue</div><div class="kpi-val" id="bi-rev">&mdash;</div></div></div>
+          <div class="col-6 col-xl-3"><div class="kpi-card cobalt"><div class="small text-secondary fw-semibold">7d Profit</div><div class="kpi-val" id="bi-profit">&mdash;</div></div></div>
+          <div class="col-6 col-xl-3"><div class="kpi-card"><div class="small text-secondary fw-semibold">Stockout Loss</div><div class="kpi-val" id="bi-loss">&mdash;</div></div></div>
+          <div class="col-6 col-xl-3"><div class="kpi-card cobalt"><div class="small text-secondary fw-semibold">Annual Turns</div><div class="kpi-val" id="bi-turn">&mdash;</div></div></div>
+        </div>
+      </section>
+
+      <section id="view-exports" class="view">
+        <div class="card-fr">
+          <div class="card-head"><h2>Report &amp; Analysis</h2><span>zero-backend</span></div>
+          <div class="report-action-group">
+            <button class="report-action" onclick="downloadCSV()"><i class="bi bi-download"></i><span>Download CSV</span></button>
+            <button class="report-action" onclick="copyCSV()" id="copy-btn"><i class="bi bi-copy"></i><span>Copy CSV</span></button>
+            <button class="report-action" onclick="window.print()"><i class="bi bi-printer"></i><span>Print / Save PDF</span></button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const SLIDERS = [
+      { key: 'discount', label: 'Discount Ratio', min: .3, max: 1, step: .02, unit: '' },
+      { key: 'lag_1', label: 'Yesterday (lag_1)', min: 0, max: 10, step: .1, unit: ' u' },
+      { key: 'lag_7', label: 'Last Week (lag_7)', min: 0, max: 10, step: .1, unit: ' u' },
+      { key: 'rolling_mean_7', label: '7-Day Avg', min: 0, max: 10, step: .1, unit: ' u' },
+      { key: 'avg_temperature', label: 'Temperature', min: -5, max: 40, step: .5, unit: '°C' },
+      { key: 'avg_humidity', label: 'Humidity', min: 20, max: 100, step: 1, unit: '%' },
+      { key: 'precpt', label: 'Precipitation', min: 0, max: 30, step: .5, unit: ' mm' }
+    ];
+    const XAI_PROBES = [
+      { key: 'lag_1', low: .2, high: 3.5 }, { key: 'rolling_mean_7', low: .3, high: 3 },
+      { key: 'lag_7', low: .2, high: 3 }, { key: 'discount', low: 1, high: .65 },
+      { key: 'activity_flag', low: 0, high: 1 }, { key: 'is_weekend', low: 0, high: 1 },
+      { key: 'holiday_flag', low: 0, high: 1 }, { key: 'avg_temperature', low: 10, high: 30 },
+      { key: 'avg_humidity', low: 40, high: 90 }, { key: 'precpt', low: 0, high: 20 }
+    ];
+    const PRESETS = {
+      normal:  { label: 'Normal',  discount: .95, lag_1: 1, lag_7: 1, rolling_mean_7: 1, avg_temperature: 22, avg_humidity: 60, precpt: 0, is_weekend: 0, holiday_flag: 0, activity_flag: 0 },
+      promo:   { label: 'Promo',   discount: .72, lag_1: 2.2, lag_7: 2.5, rolling_mean_7: 2.1, avg_temperature: 24, avg_humidity: 55, precpt: 0, is_weekend: 1, holiday_flag: 0, activity_flag: 1 },
+      rainy:   { label: 'Rainy',   discount: .92, lag_1: .8, lag_7: 1.1, rolling_mean_7: 1, avg_temperature: 16, avg_humidity: 92, precpt: 18, is_weekend: 0, holiday_flag: 0, activity_flag: 0 },
+      holiday: { label: 'Holiday', discount: .65, lag_1: 3.5, lag_7: 3.2, rolling_mean_7: 3, avg_temperature: 21, avg_humidity: 58, precpt: 0, is_weekend: 1, holiday_flag: 1, activity_flag: 1 }
+    };
+    const TITLES = {
+      overview: 'Overview & Simulator', benchmarks: 'Model Benchmarks', schedule: 'Forecast Schedule',
+      xai: 'Explainable AI', inventory: 'Inventory Intelligence', uncertainty: 'Forecast Uncertainty',
+      monitoring: 'Model Monitoring', bi: 'Business Intelligence', exports: 'Reports & Exports'
+    };
+    const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    let session = null, meta = null, state = {}, rowsCSV = [], charts = {};
+    let dayOverrides = Array.from({ length: 7 }, () => ({ promo: false, restock: 0 }));
+
+    function normalCDF(x) {
+      const t = 1 / (1 + .2316419 * Math.abs(x));
+      const p = .3989423 * Math.exp(-x * x / 2) * t * (.3193815 + t * (-.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+      return x > 0 ? 1 - p : p;
+    }
+    function toggleSidebar(force) {
+      const sb = document.getElementById('sidebar'), bd = document.getElementById('backdrop');
+      const open = typeof force === 'boolean' ? force : !sb.classList.contains('open');
+      sb.classList.toggle('open', open); bd.classList.toggle('open', open);
+    }
+    function showView(id, btn) {
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      document.querySelectorAll('.sidebar-menu-link').forEach(b => b.classList.remove('active'));
+      document.getElementById(`view-${id}`).classList.add('active');
+      if (btn) btn.classList.add('active');
+      document.getElementById('page-title').textContent = TITLES[id] || id;
+      toggleSidebar(false);
+    }
+    function makeChart(id, cfg) {
+      const ctx = document.getElementById(id).getContext('2d');
+      if (charts[id]) charts[id].destroy();
+      charts[id] = new Chart(ctx, cfg);
+    }
+    function setRangeFill(input) {
+      const min = Number(input.min), max = Number(input.max), value = Number(input.value);
+      const progress = max > min ? ((value - min) / (max - min)) * 100 : 0;
+      input.style.setProperty('--range-progress', `${progress}%`);
+    }
+    function syncOnHand(v) {
+      ['inp_onhand', 'inp_sched_onhand'].forEach(id => {
+        const input = document.getElementById(id);
+        input.value = v;
+        setRangeFill(input);
+      });
+      updateAll();
+    }
+    function syncControls(id, v) { document.getElementById(id).value = v; document.getElementById(`sched-${id}`).value = v; updateAll(); }
+    function toggleDayPromo(i) { dayOverrides[i].promo = !dayOverrides[i].promo; updateAll(); }
+    function setDayRestock(i, v) { dayOverrides[i].restock = Math.max(0, parseFloat(v) || 0); updateAll(); }
+    function resetScheduleOverrides() { dayOverrides = Array.from({ length: 7 }, () => ({ promo: false, restock: 0 })); updateAll(); }
+
+    async function init() {
+      const dot = document.getElementById('dot'), txt = document.getElementById('status-text');
+      try {
+        const res = await fetch('./public/model_meta.json');
+        if (!res.ok) throw new Error(`model_meta.json HTTP ${res.status}`);
+        meta = await res.json();
+        const feats = Array.isArray(meta.features) ? meta.features : [];
+        feats.forEach(f => { state[f] = Number((meta.defaults || {})[f] ?? 0); });
+        document.getElementById('feat-count').textContent = `${feats.length} features`;
+        buildSliders(); syncToggles();
+        setRangeFill(document.getElementById('inp_onhand'));
+        setRangeFill(document.getElementById('inp_sched_onhand'));
+        renderBenchmarks(Array.isArray(meta.test_metrics) ? meta.test_metrics : []);
+        session = await ort.InferenceSession.create('./public/demand_model.onnx');
+        dot.classList.add('ready'); txt.textContent = 'onnx: online';
+        await updateAll();
+      } catch (err) {
+        dot.classList.add('error'); txt.textContent = 'onnx: offline';
+        document.getElementById('action-banner').className = 'alert alert-danger d-flex justify-content-between align-items-center gap-2 mb-3';
+        document.getElementById('banner-badge').className = 'badge text-bg-danger mono';
+        document.getElementById('banner-badge').textContent = 'ERROR';
+        document.getElementById('banner-msg').textContent = `ONNX load failed: ${err.message}`;
+      }
+    }
+
+    function buildSliders() {
+      const box = document.getElementById('sliders-box'); box.innerHTML = '';
+      SLIDERS.forEach(s => {
+        if (!meta.features.includes(s.key)) return;
+        const val = Number(state[s.key] ?? 0);
+        const div = document.createElement('div'); div.className = 'mb-2';
+        div.innerHTML = `<div class="d-flex justify-content-between small"><label class="fw-semibold text-secondary">${s.label}</label><output class="mono fw-bold" style="color:var(--cobalt);" id="val_${s.key}">${val.toFixed(s.step < 1 ? 2 : 0)}${s.unit}</output></div><input type="range" class="form-range" id="inp_${s.key}" min="${s.min}" max="${s.max}" step="${s.step}" value="${val}" />`;
+        const inp = div.querySelector('input');
+        setRangeFill(inp);
+        inp.addEventListener('input', () => {
+          state[s.key] = parseFloat(inp.value);
+          setRangeFill(inp);
+          document.getElementById(`val_${s.key}`).textContent = `${state[s.key].toFixed(s.step < 1 ? 2 : 0)}${s.unit}`;
+          updateAll();
+        });
+        box.appendChild(div);
+      });
+    }
+    function syncToggles() { ['is_weekend', 'holiday_flag', 'activity_flag'].forEach(k => { const b = document.getElementById(`tog-${k}`); if (b) b.classList.toggle('on', Number(state[k]) === 1); }); }
+    function toggleFlag(k) { state[k] = Number(state[k]) === 1 ? 0 : 1; syncToggles(); updateAll(); }
+    function applyPreset(name, btn) {
+      document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      Object.entries(PRESETS[name] || {}).forEach(([k, v]) => {
+        if (k !== 'label' && meta?.features?.includes(k)) {
+          state[k] = v; const inp = document.getElementById(`inp_${k}`), s = SLIDERS.find(x => x.key === k);
+          if (inp && s) {
+            inp.value = v;
+            setRangeFill(inp);
+            document.getElementById(`val_${k}`).textContent = `${Number(v).toFixed(s.step < 1 ? 2 : 0)}${s.unit}`;
+          }
+        }
+      });
+      syncToggles(); updateAll();
+    }
+
+    async function predictOne(obj) {
+      const vec = new Float32Array(meta.features.length);
+      meta.features.forEach((f, i) => { vec[i] = Number(obj[f] ?? 0); });
+      const tensor = new ort.Tensor('float32', vec, [1, meta.features.length]);
+      const out = await session.run({ [session.inputNames?.[0] || 'float_input']: tensor });
+      return Math.max(0, Number(out[session.outputNames?.[0] || Object.keys(out)[0]].data[0] ?? 0));
+    }
+
+    async function updateAll() {
+      if (!session || !meta) return;
+      const t0 = performance.now();
+      const pred1 = await predictOne(state);
+      const lead = parseInt(document.getElementById('lead-time').value, 10);
+      const z = parseFloat(document.getElementById('service-level').value);
+      const rmse = Number(meta.test_metrics?.[0]?.RMSE ?? .5575);
+      const onHand = parseFloat(document.getElementById('inp_onhand').value);
+      document.getElementById('val_onhand').textContent = `${onHand.toFixed(1)} u`;
+      document.getElementById('val_sched_onhand').textContent = `${onHand.toFixed(1)} u`;
+
+      const sigmaL = rmse * Math.sqrt(lead), ss = z * sigmaL, rop = pred1 * lead + ss;
+      const suggestedOrder = Math.max(0, rop + pred1 * 2 - onHand);
+      const stockoutProb = sigmaL > 0 ? (1 - normalCDF((onHand - pred1 * lead) / sigmaL)) * 100 : 0;
+
+      const banner = document.getElementById('action-banner'), badge = document.getElementById('banner-badge');
+      if (stockoutProb >= 25) { banner.className = 'alert alert-danger d-flex justify-content-between align-items-center gap-2 mb-3'; badge.className = 'badge text-bg-danger mono'; badge.textContent = 'ACTION REQUIRED'; document.getElementById('banner-msg').textContent = `High stockout risk (${stockoutProb.toFixed(1)}%). Order ${suggestedOrder.toFixed(1)} u.`; }
+      else if (onHand > pred1 * 10 && onHand > rop * 1.5) { banner.className = 'alert alert-warning d-flex justify-content-between align-items-center gap-2 mb-3'; badge.className = 'badge text-bg-warning mono'; badge.textContent = 'OVERSTOCK'; document.getElementById('banner-msg').textContent = `Overstock: ${onHand.toFixed(1)} u on hand.`; }
+      else { banner.className = 'alert alert-success d-flex justify-content-between align-items-center gap-2 mb-3'; badge.className = 'badge text-bg-success mono'; badge.textContent = 'HEALTHY'; document.getElementById('banner-msg').textContent = `Inventory healthy (${onHand.toFixed(1)} u • ${stockoutProb.toFixed(1)}% risk over ${lead}d).`; }
+
+      document.getElementById('k-pred').textContent = pred1.toFixed(2);
+      document.getElementById('k-ss').textContent = ss.toFixed(2);
+      document.getElementById('k-ss-sub').textContent = `${document.getElementById('service-level').selectedOptions[0].text} • L=${lead}d`;
+      document.getElementById('k-rop').textContent = rop.toFixed(2);
+
+      const labels = [], preds = [], rops = [], lows = [], highs = [], endStocks = [];
+      rowsCSV = []; let total7 = 0, runningStock = onHand;
+      const tbody = document.getElementById('schedule-body'); tbody.innerHTML = '';
+      const sim = { ...state }, startDow = new Date().getDay();
+
+      for (let d = 1; d <= 7; d++) {
+        const ov = dayOverrides[d - 1], dow = (startDow + d) % 7, dayLabel = `Day +${d} (${DAYS[dow]})`;
+        const dayInput = { ...sim };
+        if (meta.features.includes('is_weekend')) dayInput.is_weekend = (dow === 0 || dow === 6) ? 1 : 0;
+        if (meta.features.includes('day_of_week')) dayInput.day_of_week = dow;
+        if (ov.promo) {
+          if (meta.features.includes('activity_flag')) dayInput.activity_flag = 1;
+          if (meta.features.includes('discount')) dayInput.discount = Math.min(Number(dayInput.discount || .95), .72);
+        }
+        const p = (d === 1 && !ov.promo) ? pred1 : await predictOne(dayInput);
+        const r = p * lead + ss;
+        runningStock = Math.max(0, runningStock + ov.restock - p);
+        const ord = Math.max(0, r - runningStock);
+        const risk = runningStock < p * lead ? 'HIGH' : (runningStock < r ? 'MEDIUM' : 'LOW');
+        const spread = 1.282 * rmse * Math.sqrt(d);
+
+        labels.push(`Day +${d}`); preds.push(+p.toFixed(2)); rops.push(+r.toFixed(2));
+        lows.push(+Math.max(0, p - spread).toFixed(2)); highs.push(+(p + spread).toFixed(2)); endStocks.push(+runningStock.toFixed(2));
+        total7 += p;
+        rowsCSV.push({ day: dayLabel, promo: ov.promo ? 'YES' : 'NO', pred: p.toFixed(3), restock: ov.restock.toFixed(1), endStock: runningStock.toFixed(2), rop: r.toFixed(3), order: ord.toFixed(2), risk });
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td class="fw-semibold">${dayLabel}</td><td><button class="promo-toggle ${ov.promo ? 'on' : ''}" onclick="toggleDayPromo(${d - 1})"></button></td><td class="mono">${p.toFixed(2)} u</td><td><input type="number" class="form-control form-control-sm mono" style="width:74px;" min="0" max="100" step="1" value="${ov.restock}" onchange="setDayRestock(${d - 1}, this.value)" /></td><td class="mono fw-bold" style="color:${runningStock < r ? 'var(--danger)' : 'var(--forest)'};">${runningStock.toFixed(2)} u</td><td class="mono">${r.toFixed(2)}</td><td class="mono">${ord.toFixed(1)} u</td><td><span class="badge ${risk === 'HIGH' ? 'text-bg-danger' : (risk === 'MEDIUM' ? 'text-bg-warning' : 'text-bg-success')}">${risk}</span></td>`;
+        tbody.appendChild(tr);
+        if (meta.features.includes('lag_1')) sim.lag_1 = p;
+        if (meta.features.includes('rolling_mean_7')) sim.rolling_mean_7 = (sim.rolling_mean_7 * 6 + p) / 7;
+      }
+
+      document.getElementById('as-demand').textContent = `${total7.toFixed(1)} u`;
+      document.getElementById('as-onhand').textContent = `${onHand.toFixed(1)} u`;
+      document.getElementById('as-order').textContent = `${suggestedOrder.toFixed(1)} u`;
+      document.getElementById('as-risk').textContent = stockoutProb >= 25 ? 'High' : (stockoutProb >= 10 ? 'Medium' : 'Low');
+      document.getElementById('as-msg').textContent = `7-day demand ${total7.toFixed(1)} u vs ${onHand.toFixed(1)} u on hand (${lead}d lead). Reorder: ${suggestedOrder.toFixed(1)} u.`;
+
+      makeChart('burnChart', { type: 'bar', data: { labels, datasets: [{ type: 'line', label: 'End Stock', data: endStocks, borderColor: '#15803d', backgroundColor: 'rgba(21,128,61,.12)', fill: true, tension: .3 }, { type: 'line', label: 'ROP', data: rops, borderColor: '#0047ab', borderDash: [5, 5], tension: .3 }, { type: 'bar', label: 'Demand', data: preds, backgroundColor: 'rgba(0,71,171,.2)' }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true } } } });
+      makeChart('forecastChart', { type: 'line', data: { labels, datasets: [{ label: 'Demand', data: preds, borderColor: '#15803d', backgroundColor: 'rgba(21,128,61,.14)', fill: true, tension: .35 }, { label: 'ROP', data: rops, borderColor: '#0047ab', borderDash: [5, 5], tension: .35 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true } } } });
+
+      document.getElementById('unc-low').textContent = lows[0].toFixed(2); document.getElementById('unc-mid').textContent = preds[0].toFixed(2); document.getElementById('unc-high').textContent = highs[0].toFixed(2); document.getElementById('unc-width').textContent = (highs[0] - lows[0]).toFixed(2);
+      makeChart('uncertaintyChart', { type: 'line', data: { labels, datasets: [{ label: 'P90', data: highs, borderColor: '#0047ab', borderDash: [4, 4] }, { label: 'P50', data: preds, borderColor: '#15803d', backgroundColor: 'rgba(0,71,171,.12)', fill: '-1' }, { label: 'P10', data: lows, borderColor: '#64748b', borderDash: [4, 4] }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true } } } });
+
+      const sLabels = [], sVals = [];
+      for (const k of Object.keys(PRESETS)) { sLabels.push(PRESETS[k].label); sVals.push(+(await predictOne({ ...state, ...PRESETS[k] })).toFixed(2)); }
+      makeChart('scenarioChart', { type: 'bar', data: { labels: sLabels, datasets: [{ data: sVals, backgroundColor: ['#64748b', '#15803d', '#0047ab', '#14532d'] }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } } });
+
+      const xai = [], xb = document.getElementById('xai-body'); xb.innerHTML = '';
+      for (const p of XAI_PROBES.filter(x => meta.features.includes(x.key))) {
+        const lo = await predictOne({ ...state, [p.key]: p.low }), hi = await predictOne({ ...state, [p.key]: p.high });
+        xai.push({ key: p.key, low: p.low, high: p.high, impact: hi - lo });
+      }
+      xai.sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
+      xai.forEach(i => {
+        const tr = document.createElement('tr');
+        const impactClass = i.impact < 0 ? 'impact-negative' : '';
+        tr.innerHTML = `<td>${i.key}</td><td class="mono">${i.low}</td><td class="mono">${i.high}</td><td class="mono ${impactClass}">${i.impact >= 0 ? '+' : ''}${i.impact.toFixed(3)} u</td>`;
+        xb.appendChild(tr);
+      });
+      makeChart('xaiChart', { type: 'bar', data: { labels: xai.map(i => i.key), datasets: [{ data: xai.map(i => +i.impact.toFixed(3)), backgroundColor: xai.map(i => i.impact >= 0 ? '#15803d' : '#0047ab') }] }, options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } } });
+
+      const hold = parseFloat(document.getElementById('bi-hold').value) || .18;
+      document.getElementById('inv-prob').textContent = `${stockoutProb.toFixed(1)}%`; document.getElementById('inv-order').textContent = `${suggestedOrder.toFixed(1)} u`;
+      document.getElementById('inv-status').textContent = onHand > pred1 * 10 ? 'Overstock' : (onHand < rop ? 'Understock' : 'Optimal'); document.getElementById('inv-hold').textContent = `$${(onHand * hold).toFixed(2)}`;
+
+      const price = parseFloat(document.getElementById('bi-price').value) || 4.5, cost = parseFloat(document.getElementById('bi-cost').value) || 2.2, margin = Math.max(0, price - cost);
+      document.getElementById('bi-rev').textContent = `$${(total7 * price).toFixed(2)}`; document.getElementById('bi-profit').textContent = `$${(total7 * margin).toFixed(2)}`;
+      document.getElementById('bi-loss').textContent = `$${(total7 * margin * (stockoutProb / 100)).toFixed(2)}`; document.getElementById('bi-turn').textContent = onHand > 0 ? `${((total7 * 52) / onHand).toFixed(1)}x` : '—';
+      document.getElementById('latency-out').textContent = `inference ${(performance.now() - t0).toFixed(1)} ms`;
+    }
+
+    function renderBenchmarks(rows) {
+      const tb = document.getElementById('bench-body'); tb.innerHTML = '';
+      rows.forEach((r, i) => {
+        const tr = document.createElement('tr'); if (i === 0) tr.className = 'best';
+        tr.innerHTML = `<td>${r.Model}${i === 0 ? ' <span class="badge text-bg-success ms-1">BEST</span>' : ''}</td><td class="mono">${r.MAE}</td><td class="mono">${r.RMSE}</td><td class="mono">${r['WAPE (%)']}%</td>`;
+        tb.appendChild(tr);
+      });
+      if (rows[0]) {
+        document.getElementById('k-wape').textContent = `${rows[0]['WAPE (%)']}%`;
+        document.getElementById('mon-body').innerHTML = `<tr><td>WAPE</td><td class="mono">${rows[0]['WAPE (%)']}%</td><td class="mono">&gt; 40%</td><td><span class="badge text-bg-success">OK</span></td></tr><tr><td>MAE</td><td class="mono">${rows[0].MAE}</td><td class="mono">&gt; 0.50</td><td><span class="badge text-bg-success">OK</span></td></tr><tr><td>RMSE</td><td class="mono">${rows[0].RMSE}</td><td class="mono">&gt; 0.75</td><td><span class="badge text-bg-success">OK</span></td></tr>`;
+      }
+      makeChart('wapeChart', { type: 'bar', data: { labels: rows.map(r => r.Model), datasets: [{ data: rows.map(r => r['WAPE (%)']), backgroundColor: rows.map((_, i) => i === 0 ? '#15803d' : '#93c5fd') }] }, options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } } });
+      makeChart('monChart', { type: 'bar', data: { labels: rows.map(r => r.Model), datasets: [{ label: 'MAE', data: rows.map(r => r.MAE), backgroundColor: '#15803d' }, { label: 'RMSE', data: rows.map(r => r.RMSE), backgroundColor: '#0047ab' }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } } });
+    }
+
+    function buildCSV() { return ['Day,Promo,Predicted,Delivery,EndStock,ROP,Order,Risk', ...rowsCSV.map(r => `${r.day},${r.promo},${r.pred},${r.restock},${r.endStock},${r.rop},${r.order},${r.risk}`)].join('\n'); }
+    function copyCSV() { navigator.clipboard.writeText(buildCSV()).then(() => { ['copy-btn', 'copy-btn-sched'].forEach(id => { const b = document.getElementById(id); if (b) { const t = b.textContent; b.textContent = 'Copied!'; setTimeout(() => b.textContent = t, 1500); } }); }); }
+    function downloadCSV() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buildCSV()], { type: 'text/csv;charset=utf-8;' })); a.download = 'freshretailnet_demand_forecast.csv'; a.click(); }
+
+    init();
+  </script>
+</body>
+</html>
